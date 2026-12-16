@@ -167,6 +167,27 @@ nav .addbox{color:var(--acc);font-size:12px;margin-top:2px}
 .mating-confirm span{flex:1 1 230px}
 @media(max-width:880px){.mating-board{grid-template-columns:1fr}}
 @media(pointer:coarse){.mating-board .btn,.mating-confirm .btn{min-height:44px}}
+
+.rack-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-bottom:20px;align-items:start}
+.rack-panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.rack-header,.rack-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rack-header{justify-content:space-between}.rack-header h2{margin:0;font-size:20px}
+.rack-controls input{width:60px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:5px}.rack-controls .rack-name{width:125px}
+.rack-shelf{overflow-x:auto;border-bottom:6px solid var(--line);padding-bottom:8px;margin-top:12px}
+.rack-slots{display:grid;gap:6px;margin-top:7px}.rack-slot{min-height:100px;border:1px dashed var(--line);border-radius:6px;padding:5px;background:var(--empty);display:flex;flex-direction:column;gap:5px}
+.rack-slot.drop,.rack-pool.drop{outline:2px solid var(--acc)}
+.rack-slot-label{font-size:11px;color:var(--mute)}.rack-cage{width:100%;text-align:left;white-space:normal}.rack-cage b{font-size:17px;display:block}.rack-cage small{display:block}
+.rack-pool{padding:12px;border:1px solid var(--line);border-radius:8px;margin-bottom:16px;background:var(--panel)}.rack-pool h2{margin:0 0 9px;font-size:16px}
+.rack-pool-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:7px}
+.rack-mouse-actions{display:flex;gap:6px;margin-top:6px}
+@media(max-width:850px){.rack-grid{grid-template-columns:1fr}}
+
+.rack-cage.rack-dim{background:var(--empty);color:var(--mute);border-color:var(--line);opacity:.55}
+.rack-cage.rack-breeding{border:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--panel))}
+.rack-breeding-label{color:var(--acc);font-weight:650}
+.rack-link-panel{padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);margin-bottom:12px}
+.rack-link-panel summary{cursor:pointer;font-weight:600}.rack-link-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+.rack-link-fields label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.rack-link-fields select{font:inherit;padding:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:5px;max-width:100%}
+.rack-cage.drop{outline:3px solid var(--acc)}
 </style></head><body>
 <header><div><h1>실험실 재고 현황</h1><div class="sub" id="sub">불러오는 중…</div></div>
 <div class="hright"><input id="q" placeholder="검색 (예: PD36, siOGT, pSP12)"><a class="btn" id="xlb" href="stock.xlsx" download>⬇ 엑셀</a><button class="btn" id="histb">최근 기록</button><span class="mode" id="mode">보기 전용</span><button class="btn" id="setb">⚙ 편집 설정</button></div></header>
@@ -221,7 +242,7 @@ async function gh(path,opt={}){const r=await fetch(`https://api.github.com/repos
  {...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+cfg.tok,...(opt.headers||{})}});
  if(!r.ok){const e=new Error((await r.json().catch(()=>({}))).message||r.statusText);e.status=r.status;throw e}return r.json()}
 async function loadSheet(sh){
- if(localPreview&&sh===MOUSE&&LS.get('separateMatingPreviewCsv'))return LS.get('separateMatingPreviewCsv');
+ if(localPreview&&sh===MOUSE&&LS.get('unifiedCagesPreviewCsv'))return LS.get('unifiedCagesPreviewCsv');
  if(canEdit()){try{const j=await gh('data/'+sh.file);sh.sha=j.sha;return b64d(j.content)}catch(e){console.warn('API load failed, fallback',e);sh.apiErr=e.message}}
  const r=await fetch('data/'+sh.file+'?t='+Date.now());if(!r.ok)throw new Error(sh.file+' 불러오기 실패');return r.text()}
 
@@ -348,6 +369,10 @@ function saveRows(sh,changes,what,focusKey){
   return rows},what,focusKey)}
 // re-read the latest CSV, apply mutate(rows,hdr) -> rows, commit; retries on concurrent saves
 async function saveFile(sh,mutate,what,focusKey){
+ if(localPreview&&sh===MOUSE){
+  try{savePreviewMice(mutate);render();return true}
+  catch(e){toast('저장 실패: '+e.message,false);return false}
+ }
  if(!cfg.name){toast('⚙ 편집 설정에서 이름을 먼저 입력하세요.',false);$('dmsg').className='msg bad';$('dmsg').textContent='⚙ 편집 설정에서 이름을 먼저 입력하세요.';return false}
  $('dmsg').className='msg';$('dmsg').textContent='저장 중…';toast('저장 중…');document.querySelectorAll('#det button,#mbar button,#boxd button').forEach(b=>b.disabled=true);
  try{for(let attempt=0;attempt<3;attempt++){
@@ -550,26 +575,27 @@ function toe(id){const m=String(id).match(/^KPC-(\d+)/i)||String(id).match(/(\d+
 const mval=(r,c)=>c==='cage'?plannedNormalCage(r):c==='generation'?genDisp(r):c==='age'?(ageW(mget(r,'dob'))===''?'':ageW(mget(r,'dob'))+'주'):c==='toe'?(toe(mget(r,'id'))||{}).txt||'':mget(r,c);
 function mouseRows(){return MOUSE.rows.filter(r=>(mst.showEnded||isAlive(r))&&(!mst.status||mget(r,'status')===mst.status)&&(!mst.sex||mget(r,'sex')===mst.sex)&&(!term||r.join(' ').toLowerCase().includes(term)))
  .sort((a,b)=>compareMouseLabels(plannedNormalCage(a),plannedNormalCage(b))||compareMouseLabels(mget(a,'id'),mget(b,'id')))}
-const mating={active:localPreview,selected:'',dragging:'',pending:new Map(),busy:false,drafts:new Set()};
+const mating={active:false,selected:'',dragging:'',pending:new Map(),busy:false,drafts:new Set()};
 const statusBatch={pending:new Map(),busy:false};
-const normalCages={table:false,pending:new Map(),drafts:new Set(),renames:new Map(),selected:'',busy:false};
+const normalCages={table:false,pending:new Map(),drafts:new Set(),renames:new Map(),breedingChanges:new Map(),selected:'',busy:false};
 const plannedMatingCage=r=>mating.pending.get(mget(r,'id'))?.to??mget(r,'mating_cage');
 function warnUnsavedMouseChanges(event){event.preventDefault();event.returnValue=''}
 function updateMouseUnloadWarning(){
- if(mating.pending.size||statusBatch.pending.size||normalCages.pending.size)window.addEventListener('beforeunload',warnUnsavedMouseChanges);
+ if(mating.pending.size||statusBatch.pending.size||normalCages.pending.size||normalCages.breedingChanges.size||rackView.dirty)window.addEventListener('beforeunload',warnUnsavedMouseChanges);
  else window.removeEventListener('beforeunload',warnUnsavedMouseChanges);
 }
 const mouseBatchBusy=()=>mating.busy||statusBatch.busy||normalCages.busy;
 function savePreviewMice(mutate){
  const rows=[MOUSE.cols.slice(),...[...MOUSE.rows,...MOUSE.registryRows].map(r=>r.slice())];
  const csv=toCSV(mutate(rows,rows[0]));
- localStorage.setItem('stock.separateMatingPreviewCsv',csv);
+ localStorage.setItem('stock.unifiedCagesPreviewCsv',csv);
  MOUSE.build(MOUSE,csv);
  toast('이 브라우저에 저장했습니다.');
 }
-const mouseTabs=()=>`<div class="m-cage-tabs" role="group" aria-label="마우스 케이지 화면">${[['list','일반 케이지'],['mating','메이팅 케이지']].map(([key,label])=>{
- const active=mating.active===(key==='mating');
- return `<button type="button" class="btn sm${active?' pri':''}" data-cage-tab="${key}" aria-pressed="${active}"${mouseBatchBusy()?' disabled':''}>${label}</button>`}).join('')}</div>`;
+const mouseTabs=()=>`<div class="m-cage-tabs" role="group" aria-label="케이지 보기">${[['all','전체'],['mating','메이팅']].map(([key,label])=>{
+ const active=!mating.active&&(rackView.filter==='mating')===(key==='mating');
+ return `<button type="button" class="btn sm${active?' pri':''}" data-cage-tab="${key}" aria-pressed="${active}"${mouseBatchBusy()?' disabled':''}>${label}</button>`;
+ }).join('')}</div>`;
 const matingEditable=()=>localPreview||canEdit();
 function matingCages(rows){
  return [...new Set([...rows.filter(isAlive).map(r=>mget(r,'mating_cage')).filter(Boolean),...MOUSE.registryRows.map(r=>mget(r,MATING_REGISTRY)),...mating.drafts])].sort(compareMouseLabels);
@@ -744,30 +770,232 @@ function normalViewTabs(){
  }).join('')}</div>`;
 }
 function normalChangesBar(){
- if(!normalCages.pending.size)return '';
+ if(!normalCages.pending.size&&!normalCages.breedingChanges.size)return '';
  const disabled=mouseBatchBusy()?' disabled':'';
- return `<div class="mating-confirm"><span role="status">${normalCages.pending.size}마리 케이지 변경 · 저장 대기</span><button class="btn sm" data-normal-action="cancel"${disabled}>전체 취소</button><button class="btn sm pri" data-normal-action="save"${disabled}>한꺼번에 저장</button></div>`;
+ return `<div class="mating-confirm"><span role="status">${normalCages.pending.size}마리 이동 · ${normalCages.breedingChanges.size}개 케이지 메이팅 설정 · 저장 대기</span><button class="btn sm" data-normal-action="cancel"${disabled}>전체 취소</button><button class="btn sm pri" data-normal-action="save"${disabled}>한꺼번에 저장</button></div>`;
 }
 function normalCageNames(){return [...new Set([...MOUSE.rows.map(plannedNormalCage),...MOUSE.registryRows.map(r=>mget(r,NORMAL_REGISTRY)).filter(Boolean).map(name=>normalCages.renames.get(name)||name),...normalCages.drafts])].sort(compareMouseLabels)}
+const rackView={filter:'all',editing:false,expanded:null,selected:'',dirty:false,dragging:'',model:null};
+function rackStorageKey(){return 'rackLayout.'+(localPreview?'preview':cfg.repo||'default')}
+function loadRackLayout(){
+ const initial={racks:[{id:'a',name:'Rack A',rows:[4,4,3]},{id:'b',name:'Rack B',rows:[3,3,2,2]}],positions:{},links:{}};
+ try{
+  const saved=JSON.parse(LS.get(rackStorageKey())||'null');
+  if(saved&&Array.isArray(saved.racks)&&saved.racks.length===2&&saved.racks.every(r=>['a','b'].includes(r.id)&&typeof r.name==='string'&&Array.isArray(r.rows)&&r.rows.length>0&&r.rows.length<=12&&r.rows.every(n=>Number.isInteger(n)&&n>0&&n<=12))&&saved.positions&&typeof saved.positions==='object')return saved;
+ }catch(e){}
+ return initial;
+}
+function rackNormalize(){
+ const used=new Set(),names=new Set([...normalCageNames(),...normalCages.renames.keys()]);
+ for(const [name,pos] of Object.entries(rackView.model.positions)){
+  const rack=rackView.model.racks.find(r=>r.id===pos?.rack),key=pos?.rack+'/'+pos?.row+'/'+pos?.col;
+  if(!names.has(name)||!rack||!Number.isInteger(pos.row)||!Number.isInteger(pos.col)||pos.row<0||pos.col<0||pos.row>=rack.rows.length||pos.col>=rack.rows[pos.row]||used.has(key)){delete rackView.model.positions[name];continue}
+  used.add(key);
+ }
+}
+function rackCageAt(rack,row,col){
+ const name=Object.keys(rackView.model.positions).find(name=>{
+  const p=rackView.model.positions[name];return p.rack===rack&&p.row===row&&p.col===col;
+ });
+ return normalCages.renames.get(name)||name;
+}
+function rackMatingNames(name){return plannedBreedingCage(name)?[name]:[]}
+function rackMatingRows(name){return MOUSE.rows.filter(r=>isAlive(r)&&plannedNormalCage(r)===name)}
+function rackTile(name){
+ const groups=rackMatingNames(name),highlight=groups.length>0;
+ const mice=rackView.filter==='mating'&&highlight?rackMatingRows(name):MOUSE.rows.filter(r=>isAlive(r)&&plannedNormalCage(r)===name);
+ const n=sex=>mice.filter(r=>mget(r,'sex').toUpperCase()===sex).length;
+ return `<button type="button" class="btn rack-cage${rackView.filter==='mating'?(highlight?' rack-breeding':' rack-dim'):''}" draggable="${matingEditable()&&!mouseBatchBusy()}" data-rack-cage="${esc(name)}" aria-pressed="${rackView.selected===name}"><b>${esc(name)}</b><small>${mice.length}마리 · ♂ ${n('M')} · ♀ ${n('F')}</small>${highlight?`<small class="rack-breeding-label">메이팅</small>`:''}</button>`;
+}
+function rackMarkup(){
+ if(!rackView.model){rackView.model=loadRackLayout();rackView.model.links||={}}
+ rackNormalize();
+ const edit=matingEditable(),disabled=mouseBatchBusy()?' disabled':'';
+ const controls=edit?`<div class="mbar2"><button class="btn sm" data-rack-action="edit" aria-pressed="${rackView.editing}"${disabled}>${rackView.editing?'구조 편집 완료':'랙 구조 편집'}</button><button class="btn sm pri" data-rack-action="save"${disabled}>랙 배치 저장</button>${rackView.selected?`<button class="btn sm" data-rack-action="unplace"${disabled}>선택 케이지 배치 해제</button>`:''}<span class="mute">${rackView.dirty?'랙 배치 저장 대기 · ':''}랙 구조와 위치는 이 브라우저에 저장됩니다.</span></div>`:'';
+ const racks=rackView.model.racks.map(r=>`<section class="rack-panel"><div class="rack-header">${rackView.editing&&edit?`<label class="rack-controls">랙 이름 <input class="rack-name" data-rack-name="${r.id}" value="${esc(r.name)}" maxlength="40"></label>`:`<h2>${esc(r.name)}</h2>`}<span>${r.rows.length}줄 · ${r.rows.reduce((a,b)=>a+b,0)}칸</span>${rackView.editing&&edit?`<label class="rack-controls">줄 수 <input type="number" min="1" max="12" data-rack-rows="${r.id}" value="${r.rows.length}" aria-label="${esc(r.name)} 줄 수"></label>`:''}</div>
+  ${r.rows.map((cols,row)=>`<div class="rack-shelf"><div class="rack-controls"><span>${row+1}번째 줄</span>${rackView.editing&&edit?`<label>칸 수 <input type="number" min="1" max="12" data-rack-cols="${r.id}" data-row="${row}" value="${cols}" aria-label="${esc(r.name)} ${row+1}번째 줄 칸 수"></label>`:''}</div><div class="rack-slots" style="grid-template-columns:repeat(${cols},minmax(100px,1fr))">${Array.from({length:cols},(_,col)=>{
+   const name=rackCageAt(r.id,row,col),key=r.id+'/'+row+'/'+col;
+   return `<div class="rack-slot" data-rack-slot="${key}"><span class="rack-slot-label">${row+1}–${col+1}</span>${name?rackTile(name):`<span class="mute">빈칸</span>${edit&&rackView.selected?`<button class="btn sm" data-rack-place="${key}"${disabled}>여기에 배정</button>`:''}`}</div>`;
+  }).join('')}</div></div>`).join('')}</section>`).join('');
+ const placed=new Set(Object.keys(rackView.model.positions).map(name=>normalCages.renames.get(name)||name));
+ const unplaced=normalCageNames().filter(name=>name&&!placed.has(name));
+ return controls+(rackView.filter==='mating'?'<div class="crumb">메이팅으로 지정한 케이지가 강조됩니다. 흐린 케이지도 선택할 수 있습니다.</div>':'')+`<div class="rack-grid">${racks}</div><section class="rack-pool" data-rack-pool><h2>미배치 케이지</h2><div class="rack-pool-grid">${unplaced.map(rackTile).join('')||'<span class="mute">모든 케이지가 배치되었습니다.</span>'}</div></section>`;
+}
+function rackMove(name,key){
+ if(!matingEditable()||mouseBatchBusy()||!normalCageNames().includes(name))return;
+ if(!key){delete rackView.model.positions[name]}
+ else{
+  const [rackId,a,b]=key.split('/'),row=Number(a),col=Number(b),rack=rackView.model.racks.find(r=>r.id===rackId);
+  if(!rack||!Number.isInteger(row)||!Number.isInteger(col)||row<0||col<0||row>=rack.rows.length||col>=rack.rows[row])return;
+  if(rackCageAt(rackId,row,col))return toast('빈칸에 배정하세요.',false);
+  rackView.model.positions[name]={rack:rackId,row,col};
+ }
+ rackView.selected=name;rackView.expanded=name;rackView.dirty=true;updateMouseUnloadWarning();renderMouse();
+}
+main.addEventListener('click',e=>{
+ if(view.t!=='mouse'||mouseBatchBusy())return;
+ if(e.target.closest('[data-rack-action="manage"]')){if(!leaveOK())return;closeDet();mating.active=true;renderMouse();return}
+ if(mating.active)return;
+ const mouse=e.target.closest('[data-rack-mouse]');
+ if(mouse){if(!leaveOK())return;openMouse(mouse.dataset.rackMouse,false);return}
+ const cage=e.target.closest('[data-rack-cage]');
+ if(cage){rackView.expanded=cage.dataset.rackCage;rackView.selected=cage.dataset.rackCage;renderMouse();return}
+ if(!matingEditable())return;
+ const connect=e.target.closest('[data-rack-connect]');
+ if(connect){
+  const select=connect.closest('[data-rack-link-row]').querySelector('[data-rack-link]');
+  applyRackConnection(select.dataset.rackLink,select.value);
+  return;
+ }
+ const place=e.target.closest('[data-rack-place]');
+ if(place)return rackMove(rackView.selected,place.dataset.rackPlace);
+ const action=e.target.closest('[data-rack-action]')?.dataset.rackAction;
+ if(action==='edit'){rackView.editing=!rackView.editing;renderMouse()}
+ if(action==='unplace')rackMove(rackView.selected,'');
+ if(action==='save'){
+  try{localStorage.setItem('stock.'+rackStorageKey(),JSON.stringify(rackView.model));rackView.dirty=false;updateMouseUnloadWarning();toast('랙 배치를 이 브라우저에 저장했습니다.');renderMouse()}
+  catch(e){toast('저장 실패: '+e.message,false)}
+ }
+});
+function applyRackConnection(key,name){
+ if(!matingEditable()||mouseBatchBusy()||!matingCages(MOUSE.rows).includes(key))return;
+ if(name&&!normalCageNames().includes(name))return toast('연결할 일반 케이지를 다시 선택하세요.',false);
+ const previous=rackView.model.links[key];
+ if(name)rackView.model.links[key]=name;
+ else delete rackView.model.links[key];
+ try{localStorage.setItem('stock.'+rackStorageKey(),JSON.stringify(rackView.model))}
+ catch(e){
+  if(previous)rackView.model.links[key]=previous;else delete rackView.model.links[key];
+  return toast('연결 저장 실패: '+e.message,false);
+ }
+ rackView.dirty=false;updateMouseUnloadWarning();
+ rackView.expanded=name||null;rackView.selected=name;
+ renderMouse();toast(name?'메이팅 '+key+' → '+name+' 연결을 저장했습니다.':'메이팅 '+key+' 위치 연결을 해제했습니다.');
+}
+main.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.matches('[data-rack-link]')){
+  return;
+ }
+ const rackId=t.dataset.rackName||t.dataset.rackRows||t.dataset.rackCols;
+ if(!rackId||!matingEditable()||mouseBatchBusy())return;
+ const rack=rackView.model.racks.find(r=>r.id===rackId);
+ if(t.dataset.rackName)rack.name=t.value.trim()||rack.name;
+ else{
+  const n=Number(t.value);
+  if(!Number.isInteger(n)||n<1||n>12){toast('줄 수와 칸 수는 1~12로 입력하세요.',false);renderMouse();return}
+  if(t.dataset.rackRows){rack.rows=rack.rows.slice(0,n);while(rack.rows.length<n)rack.rows.push(rack.rows.at(-1)||4)}
+  else rack.rows[Number(t.dataset.row)]=n;
+ }
+ const before=Object.keys(rackView.model.positions).length;
+ rackNormalize();rackView.dirty=true;updateMouseUnloadWarning();renderMouse();
+ const removed=before-Object.keys(rackView.model.positions).length;
+ if(removed)toast(removed+'개 케이지를 미배치 영역으로 옮겼습니다.');
+});
+main.addEventListener('dragstart',e=>{
+ const cage=e.target.closest('[data-rack-cage][draggable=true]');
+ if(cage){rackView.dragging=cage.dataset.rackCage;e.dataTransfer.setData('application/x-rack-cage',rackView.dragging);e.dataTransfer.effectAllowed='move'}
+});
+main.addEventListener('dragover',e=>{
+ const zone=e.target.closest('[data-rack-slot],[data-rack-pool]');
+ if(!zone||!rackView.dragging)return;
+ e.preventDefault();zone.classList.add('drop');
+});
+main.addEventListener('dragleave',e=>{
+ const zone=e.target.closest('[data-rack-slot],[data-rack-pool]');
+ if(zone&&!zone.contains(e.relatedTarget))zone.classList.remove('drop');
+});
+main.addEventListener('drop',e=>{
+ const zone=e.target.closest('[data-rack-slot],[data-rack-pool]');
+ if(!zone||!rackView.dragging)return;
+ e.preventDefault();const name=rackView.dragging;rackView.dragging='';rackMove(name,zone.dataset.rackSlot||'');
+});
+main.addEventListener('dragend',()=>{rackView.dragging='';main.querySelectorAll('.rack-slot.drop,.rack-pool.drop').forEach(el=>el.classList.remove('drop'))});
+
+function breedingCageFrom(rows,header,name){
+ if(!name)return false;
+ const registry=header.indexOf(NORMAL_REGISTRY),mode=header.indexOf('cage_breeding'),cage=header.indexOf('cage'),status=header.indexOf('status');
+ const record=rows.slice(1).find(row=>row[registry]===name);
+ if(record&&['0','1'].includes(record[mode]))return record[mode]==='1';
+ return rows.slice(1).some(row=>row[cage]===name&&(row[status]||'').trim().toLowerCase()==='breeding');
+}
+function savedBreedingCage(name){
+ return breedingCageFrom([MOUSE.cols,...MOUSE.rows,...MOUSE.registryRows],MOUSE.cols,name);
+}
+function plannedBreedingCage(name){
+ const change=normalCages.breedingChanges.get(name);
+ if(change)return change.to;
+ const source=[...normalCages.renames].find(([,to])=>to===name)?.[0]||name;
+ return savedBreedingCage(source);
+}
+function stageBreedingCage(name,enabled){
+ if(!matingEditable()||mouseBatchBusy())return;
+ const source=[...normalCages.renames].find(([,to])=>to===name)?.[0]||name;
+ const from=normalCages.breedingChanges.get(name)?.from??savedBreedingCage(source);
+ if(from===enabled)normalCages.breedingChanges.delete(name);
+ else normalCages.breedingChanges.set(name,{name,source,from,to:enabled});
+ updateMouseUnloadWarning();renderMouse();
+}
+function applyUnifiedCages(rows,header,moves,flags,renames){
+ const id=header.indexOf('id'),cage=header.indexOf('cage'),status=header.indexOf('status'),registry=header.indexOf(NORMAL_REGISTRY);
+ const data=rows.slice(1).filter(row=>row[id]);
+ const changes=moves.map(move=>{
+  const row=data.find(row=>row[id]===move.id);
+  if(!row||(row[cage]||'')!==move.from||(move.status!==undefined&&(row[status]||'')!==move.status))
+   throw new Error(move.id+'의 케이지 또는 상태가 바뀌었습니다. 최신 내용을 확인하세요.');
+  return {row,to:move.to};
+ });
+ for(const flag of flags){
+  if(breedingCageFrom(rows,header,flag.source)!==flag.from)
+   throw new Error(flag.source+'의 메이팅 설정이 바뀌었습니다. 최신 내용을 확인하세요.');
+ }
+ const names=new Set([...data.map(row=>row[cage]),...rows.slice(1).map(row=>row[registry]),...moves.map(move=>move.to),...flags.map(flag=>flag.name)].filter(Boolean));
+ const modes=new Map([...names].map(name=>[renames.get(name)||name,breedingCageFrom(rows,header,name)]));
+ for(const [from,to] of renames)modes.set(to,breedingCageFrom(rows,header,from));
+ for(const flag of flags)modes.set(flag.name,flag.to);
+ let mode=header.indexOf('cage_breeding');
+ if(mode<0){mode=header.length;header.push('cage_breeding')}
+ for(const row of rows.slice(1))while(row.length<header.length)row.push('');
+ registerMatingCages(rows,header,[...modes.keys()],NORMAL_REGISTRY);
+ const normal=header.indexOf(NORMAL_REGISTRY),moved=new Set(changes.map(change=>change.row));
+ for(const {row,to} of changes)row[cage]=to;
+ for(const row of rows.slice(1)){
+  const name=row[normal];
+  if(name){row[normal]=renames.get(name)||name;row[mode]=modes.get(row[normal])?'1':'0';continue}
+  if(!row[id]||endedStatuses.has((row[status]||'').trim().toLowerCase()))continue;
+  const affected=moved.has(row)||flags.some(flag=>flag.name===row[cage]);
+  if(!affected)continue;
+  if(modes.get(row[cage]))row[status]='Breeding';
+  else if((row[status]||'').trim().toLowerCase()==='breeding')row[status]='Retired';
+ }
+ return rows;
+}
+
+main.addEventListener('change',e=>{
+ const input=e.target.closest('[data-cage-breeding]');
+ if(input)stageBreedingCage(input.dataset.cageBreeding,input.checked);
+});
 function renderNormalCages(){
  const edit=matingEditable(),disabled=mouseBatchBusy()?' disabled':'';
- const cards=normalCageNames().map(name=>{
-  const rows=mouseRows().filter(r=>plannedNormalCage(r)===name);
+ const cards=normalCageNames().filter(name=>rackView.expanded===name).map(name=>{
+  const rows=rackView.filter==='mating'
+   ?rackMatingRows(name).filter(r=>!term||r.join(' ').toLowerCase().includes(term))
+   :mouseRows().filter(r=>plannedNormalCage(r)===name);
   if(term&&!rows.length)return '';
-  const empty=!MOUSE.rows.some(r=>plannedNormalCage(r)===name)&&!normalCages.pending.size;
-  return `<article class="mating-cage" data-normal-cage="${esc(name)}"><div class="mating-cage-title"><strong>${esc(name||'케이지 미지정')}</strong><span>${rows.length}마리</span>${edit&&name?`<button class="btn sm" data-normal-action="rename" data-name="${esc(name)}"${disabled}>이름 변경</button>${empty?`<button class="btn sm del" data-normal-action="delete" data-name="${esc(name)}" aria-label="${esc(name)} 케이지 삭제"${disabled}>×</button>`:''}`:''}</div>
+  const empty=!MOUSE.rows.some(r=>plannedNormalCage(r)===name)&&!normalCages.pending.size&&!normalCages.breedingChanges.size;
+  return `<article class="mating-cage" data-normal-cage="${esc(name)}"><div class="mating-cage-title"><strong>${esc(name||'케이지 미지정')}${rackView.filter==='mating'?' · 메이팅 배정 개체':''}</strong><span>${rows.length}마리</span>${edit&&name?`<label class="chk"><input type="checkbox" data-cage-breeding="${esc(name)}"${plannedBreedingCage(name)?' checked':''}${disabled}> 메이팅 케이지</label><button class="btn sm" data-normal-action="rename" data-name="${esc(name)}"${disabled}>이름 변경</button>${empty?`<button class="btn sm del" data-normal-action="delete" data-name="${esc(name)}" aria-label="${esc(name)} 케이지 삭제"${disabled}>×</button>`:''}`:''}</div>
   <div class="mating-list mating-mouse-grid">${rows.map(r=>{
    const id=mget(r,'id'),sex=mget(r,'sex'),kras=mget(r,'kras');
-   return `<button type="button" class="btn mating-mouse" data-normal-id="${esc(id)}" draggable="${edit&&!mouseBatchBusy()&&isAlive(r)}" aria-pressed="${normalCages.selected===id}"${!edit||mouseBatchBusy()||!isAlive(r)?' disabled':''}><span class="mating-mouse-top"><b class="mating-mouse-id">${esc(id)}</b><span class="mating-mouse-sex ${sex==='M'?'m':'f'}">${sex==='M'?'♂ 수컷':sex==='F'?'♀ 암컷':'미지정'}</span></span><span class="mating-mouse-info"><span>${esc(stLabel(mget(r,'status')))}</span><span class="mating-kras${kras==='+/-'?' kh':''}">Kras ${esc(kras||'—')}</span></span>${normalCages.pending.has(id)?'<small>저장 대기</small>':''}</button>`;
+   return `<div><button type="button" class="btn mating-mouse" data-rack-mouse="${esc(id)}" draggable="${edit&&!mouseBatchBusy()&&isAlive(r)}"${mouseBatchBusy()?' disabled':''}><span class="mating-mouse-top"><b class="mating-mouse-id">${esc(id)}</b><span class="mating-mouse-sex ${sex==='M'?'m':'f'}">${sex==='M'?'♂ 수컷':sex==='F'?'♀ 암컷':'미지정'}</span></span><span class="mating-mouse-info"><span>${esc(stLabel(mget(r,'status')))}</span><span class="mating-kras${kras==='+/-'?' kh':''}">Kras ${esc(kras||'—')}</span></span>${normalCages.pending.has(id)?'<small>저장 대기</small>':''}</button>${edit&&isAlive(r)?`<div class="rack-mouse-actions"><button class="btn sm" data-normal-id="${esc(id)}" aria-pressed="${normalCages.selected===id}"${disabled}>이동 선택</button></div>`:''}</div>`;
   }).join('')||'<span class="mute">빈 케이지</span>'}</div>${edit?`<button class="btn sm" data-normal-target="${esc(name)}"${!normalCages.selected||mouseBatchBusy()?' disabled':''}>여기로 이동</button>`:''}</article>`;
  }).join('');
- main.innerHTML=mouseTabs()+normalViewTabs()+normalChangesBar()+`<div class="mbar2"><label><input type="checkbox" id="m_ended"${mst.showEnded?' checked':''}> 종료 개체 보기</label>${edit?`<button class="btn sm" data-normal-action="add"${disabled}>＋ 케이지 추가</button>`:''}</div><div class="crumb">개체를 끌어 놓거나 선택한 뒤 여기로 이동을 누르세요.</div><div class="mating-cages">${cards||'표시할 개체가 없습니다.'}</div>`;
+ main.innerHTML=mouseTabs()+normalViewTabs()+normalChangesBar()+`<div class="mbar2"><label><input type="checkbox" id="m_ended"${mst.showEnded?' checked':''}> 종료 개체 보기</label>${edit?`<button class="btn sm" data-normal-action="add"${disabled}>＋ 케이지 추가</button>`:''}</div>${rackMarkup()}<div class="crumb">케이지를 누르면 아래에 개체가 표시됩니다. 개체를 누르면 상세정보를 확인하고 수정할 수 있습니다.</div><div class="mating-cages">${cards||'랙 또는 미배치 영역에서 케이지를 선택하세요.'}</div>`;
  renderNav();
 }
 function stageNormalMove(id,to){
  const row=MOUSE.rows.find(r=>mget(r,'id')===id);
  if(!row)return;
- const original=normalCages.pending.get(id)||{id,from:mget(row,'cage')};
+ const original=normalCages.pending.get(id)||{id,from:mget(row,'cage'),status:mget(row,'status')};
  if(original.from===to)normalCages.pending.delete(id);
  else normalCages.pending.set(id,{...original,to});
  normalCages.selected='';updateMouseUnloadWarning();
@@ -786,7 +1014,7 @@ function applyNormalMoves(rows,header,moves){
  return rows;
 }
 async function deleteNormalCage(name){
- if(!matingEditable()||mouseBatchBusy()||normalCages.pending.size)return;
+ if(!matingEditable()||mouseBatchBusy()||normalCages.pending.size||normalCages.breedingChanges.size)return;
  if(normalCages.drafts.delete(name)){renderMouse();return}
  if(!confirm(name+' 빈 일반 케이지를 삭제할까요?'))return;
  const mutate=(rows,header)=>{
@@ -800,18 +1028,27 @@ async function deleteNormalCage(name){
  finally{normalCages.busy=false;renderMouse()}
 }
 async function saveNormalCages(){
- if(!normalCages.pending.size||mouseBatchBusy()||!matingEditable())return;
- const moves=[...normalCages.pending.values()];
+ if((!normalCages.pending.size&&!normalCages.breedingChanges.size)||mouseBatchBusy()||!matingEditable())return;
+ const moves=[...normalCages.pending.values()],flags=[...normalCages.breedingChanges.values()],renames=new Map(normalCages.renames);
  normalCages.busy=true;renderMouse();
  let ok=false;
  try{
-  const mutate=(rows,header)=>applyNormalMoves(rows,header,moves);
+  const mutate=(rows,header)=>applyUnifiedCages(rows,header,moves,flags,renames);
   if(localPreview){savePreviewMice(mutate);ok=true}
   else ok=await saveFile(MOUSE,mutate,`일반 케이지 ${moves.length}마리 변경`);
  }catch(e){toast('저장 실패: '+e.message,false)}
  finally{
   normalCages.busy=false;
-  if(ok){normalCages.pending.clear();normalCages.drafts.clear();normalCages.renames.clear();updateMouseUnloadWarning()}
+  if(ok){
+   if(rackView.model)for(const [old,name] of normalCages.renames){
+    if(Object.hasOwn(rackView.model.positions,old)){
+     rackView.model.positions[name]=rackView.model.positions[old];delete rackView.model.positions[old];rackView.dirty=true;
+    }
+    for(const key of Object.keys(rackView.model.links||{}))if(rackView.model.links[key]===old){rackView.model.links[key]=name;rackView.dirty=true}
+    if(rackView.expanded===old)rackView.expanded=name;
+   }
+   normalCages.pending.clear();normalCages.breedingChanges.clear();normalCages.drafts.clear();normalCages.renames.clear();updateMouseUnloadWarning();
+  }
   if(view.t==='mouse')renderMouse();
  }
 }
@@ -827,7 +1064,7 @@ main.addEventListener('click',e=>{
  const type=action.dataset.normalAction;
  if(type==='save')return saveNormalCages();
  if(type==='delete')return deleteNormalCage(action.dataset.name);
- if(type==='cancel'){normalCages.pending.clear();normalCages.renames.clear();normalCages.selected='';updateMouseUnloadWarning();renderMouse();return}
+ if(type==='cancel'){normalCages.pending.clear();normalCages.breedingChanges.clear();normalCages.renames.clear();normalCages.selected='';updateMouseUnloadWarning();renderMouse();return}
  if(type==='add'||type==='rename'){
   const old=type==='rename'?action.dataset.name:'';
   const answer=prompt(type==='rename'?'새 케이지 번호 / 이름':'추가할 케이지 번호 / 이름',old);
@@ -836,6 +1073,9 @@ main.addEventListener('click',e=>{
   if(!name||name===old)return;
   if(normalCageNames().some(n=>compareMouseLabels(n,name)===0))return toast('이미 있는 케이지 이름입니다.',false);
   if(type==='rename'){
+   if(normalCages.breedingChanges.has(old)){
+    const flag=normalCages.breedingChanges.get(old);normalCages.breedingChanges.delete(old);normalCages.breedingChanges.set(name,{...flag,name});
+   }
    for(const [from,to] of normalCages.renames)if(to===old)normalCages.renames.set(from,name);
    normalCages.renames.set(old,name);
    for(const row of MOUSE.rows.filter(r=>plannedNormalCage(r)===old))stageNormalMove(mget(row,'id'),name);
@@ -845,25 +1085,25 @@ main.addEventListener('click',e=>{
  }
 });
 main.addEventListener('dragstart',e=>{
- const card=e.target.closest('[data-normal-id][draggable=true]');if(!card)return;
- e.dataTransfer.setData('application/x-normal-mouse',card.dataset.normalId);e.dataTransfer.effectAllowed='move';
+ const card=e.target.closest('[data-rack-mouse][draggable=true]');if(!card)return;
+ e.dataTransfer.setData('application/x-normal-mouse',card.dataset.rackMouse);e.dataTransfer.effectAllowed='move';
 });
 main.addEventListener('dragover',e=>{
- const target=e.target.closest('[data-normal-cage]');
+ const target=e.target.closest('[data-normal-cage],[data-rack-cage]');
  if(!target||!Array.from(e.dataTransfer.types).includes('application/x-normal-mouse'))return;
  e.preventDefault();target.classList.add('drop');
 });
 main.addEventListener('dragleave',e=>{
- const target=e.target.closest('[data-normal-cage]');
+ const target=e.target.closest('[data-normal-cage],[data-rack-cage]');
  if(target&&!target.contains(e.relatedTarget))target.classList.remove('drop');
 });
 main.addEventListener('drop',e=>{
- const target=e.target.closest('[data-normal-cage]');if(!target)return;
+ const target=e.target.closest('[data-normal-cage],[data-rack-cage]');if(!target)return;
  const id=e.dataTransfer.getData('application/x-normal-mouse');
  if(!id||!matingEditable()||mouseBatchBusy())return;
- e.preventDefault();stageNormalMove(id,target.dataset.normalCage);renderMouse();
+ e.preventDefault();stageNormalMove(id,target.dataset.normalCage??target.dataset.rackCage);renderMouse();
 });
-main.addEventListener('dragend',()=>main.querySelectorAll('[data-normal-cage].drop').forEach(el=>el.classList.remove('drop')));
+main.addEventListener('dragend',()=>main.querySelectorAll('[data-normal-cage].drop,[data-rack-cage].drop').forEach(el=>el.classList.remove('drop')));
 function renderMouse(){
  if(mating.active)return renderMating();
  if(normalCages.table)return renderMouseTable();
@@ -895,7 +1135,7 @@ function renderMouseTable(){
  if(mst.preset==='직접 선택')h+=`<div class="mpick">${Object.keys(MCOL).map(c=>`<label class="chk"><input type="checkbox" data-mc="${c}"${cols.includes(c)?' checked':''}> ${MCOL[c]}</label>`).join('')}</div>`;
  const cell=(r,c)=>{const v=mval(r,c);
   if(c==='status'&&matingEditable()){
-   if(mget(r,'mating_cage'))return `<td>${esc(v||'—')} <small class="mute" title="상태를 바꾸려면 먼저 메이팅 배정을 해제하세요.">메이팅 배정 중</small></td>`;
+   if(savedBreedingCage(mget(r,'cage')))return `<td>${esc(v||'—')} <small class="mute" title="상태를 바꾸려면 먼저 해당 케이지의 메이팅 표시를 해제하고 저장하세요.">메이팅 배정 중</small></td>`;
    const id=mget(r,'id'),change=statusBatch.pending.get(id),shown=change?.to??v;
    const options=[...new Set([...MSTATUS,v,shown])];
    return `<td><select class="stsel${change?' staged':''}" data-sid="${esc(id)}" aria-label="${esc(id)} 상태${change?' · 저장 대기':''}"${statusDisabled}>${options.map(s=>`<option value="${esc(s)}"${s===shown?' selected':''} title="${MSTATUS_KO[s]||''}">${esc(s==='Sacrificed'?stLabel(s):s||'—')}</option>`).join('')}</select></td>`;
@@ -914,9 +1154,9 @@ function renderMouseTable(){
  if(!rows.length)t+=`<tr><td colspan="${showCols.length}" class="mute" style="padding:30px;text-align:center">해당하는 개체가 없습니다</td></tr>`;
  main.innerHTML=h+t+'</tbody></table></div>';renderNav();markSel()}
 main.addEventListener('click',e=>{if(view.t!=='mouse')return;const t=e.target;
- const tab=t.closest('[data-cage-tab]');if(tab){if(mouseBatchBusy()||!leaveOK())return;closeDet();mating.active=tab.dataset.cageTab==='mating';mating.selected='';renderMouse();main.querySelector(`[data-cage-tab="${tab.dataset.cageTab}"]`).focus();return}
+ const tab=t.closest('[data-cage-tab]');if(tab){if(mouseBatchBusy()||!leaveOK())return;closeDet();mating.active=false;rackView.filter=tab.dataset.cageTab;normalCages.table=false;mating.selected='';renderMouse();main.querySelector(`[data-cage-tab="${tab.dataset.cageTab}"]`).focus();return}
  if(mating.active)return;
- if(t.closest('[data-normal-action]')||t.closest('[data-normal-id]')||t.closest('[data-normal-target]'))return;
+ if(t.closest('[data-rack-mouse]')||t.closest('[data-rack-action]')||t.closest('[data-rack-cage]')||t.closest('[data-normal-id]')||t.closest('[data-normal-target]'))return;
  if(t.id==='m_status_save')return saveStatusBatch();
  if(t.id==='m_status_cancel'){statusBatch.pending.clear();updateMouseUnloadWarning();renderMouse();return}
  const p=t.closest('[data-mp]');if(p){mst.preset=p.dataset.mp;LS.set('mpreset',mst.preset);if(mst.preset==='직접 선택'&&!mst.custom)mst.custom=MPRESET['기본'].slice();renderMouse();return}
@@ -934,7 +1174,7 @@ main.addEventListener('change',e=>{if(view.t!=='mouse')return;const t=e.target;
 function stageStatus(sel){
  if(!matingEditable()||mouseBatchBusy())return;
  const id=sel.dataset.sid,r=MOUSE.rows.find(x=>mget(x,'id')===id);
- if(!r||mget(r,'mating_cage'))return;
+ if(!r||savedBreedingCage(mget(r,'cage')))return;
  const from=statusBatch.pending.get(id)?.from??mget(r,'status');
  if(sel.value===from)statusBatch.pending.delete(id);
  else statusBatch.pending.set(id,{id,from,to:sel.value});
@@ -946,7 +1186,7 @@ function updateMouseStatuses(rows,header,changes){
  const byId=new Map(rows.slice(1).map(row=>[row[id],row]));
  for(const change of changes){
   const row=byId.get(change.id);
-  if(row?.[matingCage])throw new Error(change.id+'은(는) 메이팅에 배정되어 상태를 바꿀 수 없습니다.');
+  if(row&&breedingCageFrom(rows,header,row[header.indexOf('cage')]))throw new Error(change.id+'은(는) 메이팅에 배정되어 상태를 바꿀 수 없습니다.');
   if(!row||(row[status]??'')!==change.from)
    throw new Error(change.id+'의 상태가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 시도하세요.');
  }
@@ -1001,16 +1241,17 @@ function openMouse(id,edit,copyFrom){const src=copyFrom?MOUSE.rows.find(x=>mget(
  const C=c=>MOUSE.cols.indexOf(c);
  const vals=r?r.slice():src?src.map((v,i)=>{const c=MOUSE.cols[i];return c==='id'?nextMouseId():['genotyping_date','mark','note','mating_cage'].includes(c)?'':v})
   :MOUSE.cols.map(c=>c==='id'?nextMouseId():c==='status'?'Live':'');
- const editable=edit&&canEdit(),tc=toe(vals[C('id')]),isNew=!r;
+ const editable=edit&&(canEdit()||localPreview),tc=toe(vals[C('id')]),isNew=!r;
  $('dmsg').textContent='';$('dmsg').className='msg';
  $('dpos').textContent=`KPC mouse · ${vals[C('cage')]||'cage 미지정'}`;$('dttl').textContent=r?vals[C('id')]:src?`새 마우스 (${copyFrom} 복사)`:'새 마우스';
  const lbl=c=>MGENE[c]?`<i title="${MGENE[c][1].replace(/<\/?sup>/g,'')}">${MGENE[c][0]}</i>`:esc(MCOL[c]||c);
  const g=genFrom(vals[C('mother')],vals[C('father')]);
  let dl=MOUSE.cols.map((c,i)=>{const v=vals[i];
-  if(c===MATING_REGISTRY||c===NORMAL_REGISTRY)return '';
+  if(c===MATING_REGISTRY||c===NORMAL_REGISTRY||c==='cage_breeding'||c==='mating_cage')return '';
+  if(c==='cage'&&r&&editable)return `<dt>${lbl(c)}</dt><dd>${esc(plannedNormalCage(r)||'미지정')}<div class="hint">케이지 이동은 랙 화면에서 이동 선택 또는 드래그로 변경하세요.</div></dd>`;
   if(c==='mating_cage')return `<dt>메이팅 케이지</dt><dd>${v?esc(v):'미배정'}</dd>`;
   if(editable){
-   if(c==='status'&&r&&mget(r,'mating_cage'))return `<dt>${lbl(c)}</dt><dd>${esc(stLabel(v)||'—')}<div class="hint">상태를 바꾸려면 먼저 메이팅 배정을 해제하세요.</div></dd>`;
+   if(c==='status'&&r&&savedBreedingCage(mget(r,'cage')))return `<dt>${lbl(c)}</dt><dd>${esc(stLabel(v)||'—')}<div class="hint">상태를 바꾸려면 먼저 해당 케이지의 메이팅 표시를 해제하고 저장하세요.</div></dd>`;
    // fixed choices -> toggle buttons (click again to clear); dates -> calendar; status/parents -> dropdown
    if(MCHOICE[c])return`<dt>${lbl(c)}</dt><dd><input type="hidden" data-mi="${i}" value="${esc(v)}"><span class="pick" data-for="${i}">${MCHOICE[c].map(o=>`<button type="button" data-v="${esc(o)}" class="${o===v?'on':''}${c==='sex'?' s'+o.toLowerCase():''}${c==='kras'&&o==='+/-'?' kp':''}">${c==='sex'?(o==='M'?'♂ M':'♀ F'):esc(o)}</button>`).join('')}</span></dd>`;
    if(MDATE.includes(c))return`<dt>${lbl(c)}</dt><dd><input type="date" data-mi="${i}" value="${esc(v)}"></dd>`;
@@ -1030,7 +1271,7 @@ function openMouse(id,edit,copyFrom){const src=copyFrom?MOUSE.rows.find(x=>mget(
  $('ddl').innerHTML=dl;
  const delB='<button class="btn del" id="m_del" style="margin-left:auto">삭제</button>';
  $('dacts').innerHTML=editable?`<button class="btn pri" id="m_save">저장</button><button class="btn" id="m_cancel">취소</button>${r?delB:''}`
-  :canEdit()?`<button class="btn pri" id="m_edit">수정</button><button class="btn" id="m_copy">복사</button>${delB}`:`<span style="font-size:12px;color:var(--mute)">수정하려면 ⚙ 편집 설정에서 토큰을 입력하세요.</span>`;
+  :(canEdit()||localPreview)?`<button class="btn pri" id="m_edit">수정</button><button class="btn" id="m_copy">복사</button>${delB}`:`<span style="font-size:12px;color:var(--mute)">수정하려면 ⚙ 편집 설정에서 토큰을 입력하세요.</span>`;
  det.classList.add('open');markSel();detEdit=editable;detSnap=editable?formSnap():'';if(editable){updCount();const f=det.querySelector('input[autofocus]');if(f)f.focus()}}
 function updCount(){const c=$('m_count'),h=$('m_counth');if(!c||!h)return;const n=+c.value||1,first=det.querySelector(`input[data-mi="${MOUSE.cols.indexOf('id')}"]`).value.trim();
  const ids=nextIds(first,n);h.textContent=n<2?'':ids?`${ids[0]} ~ ${ids[ids.length-1]} (9 포함·기존 번호 건너뜀)`:'여러 마리는 KPC-숫자 형식 번호에서만 가능';}
@@ -1054,14 +1295,14 @@ $('dacts').addEventListener('click',async e=>{const id=e.target.id;if(!id.starts
   const old=curM;
   if(old){if(nid!==old&&MOUSE.rows.some(r=>mget(r,'id')===nid))return toast(`${nid}은(는) 이미 있는 번호입니다.`,false);
    const ok=await saveFile(MOUSE,(rows,hdr)=>{const i=rows.findIndex((r,k)=>k>0&&r[1]===old);if(i<0)throw new Error(old+'을(를) 찾을 수 없습니다');
-    const row=rows[i],statusLocked=!statusEditable||!!row[hdr.indexOf('mating_cage')];
-    rows[i]=hdr.map((c,j)=>c==='mating_cage'||(c==='status'&&statusLocked)||C(c)<0?(row[j]??''):(nv[C(c)]??''));return rows},`마우스 ${nid} 수정`);if(ok)openMouse(nid,false);return}
+    const row=rows[i],statusLocked=!statusEditable||breedingCageFrom(rows,hdr,row[hdr.indexOf('cage')]);
+    rows[i]=hdr.map((c,j)=>c==='mating_cage'||(c==='status'&&statusLocked)||c==='cage'||C(c)<0?(row[j]??''):(nv[C(c)]??''));return rows},`마우스 ${nid} 수정`);if(ok)openMouse(nid,false);return}
   // new (or copied): n consecutive free numbers starting at the typed one
   const n=Math.min(20,Math.max(1,+($('m_count')||{}).value||1)),ids=nextIds(nid,n);
   if(!ids)return toast('여러 마리는 KPC-숫자 형식 번호에서만 만들 수 있어요.',false);
   if(n===1&&MOUSE.rows.some(r=>mget(r,'id')===nid))return toast(`${nid}은(는) 이미 있는 번호입니다.`,false);
   const ok=await saveFile(MOUSE,(rows,hdr)=>{const have=new Set(rows.slice(1).map(r=>r[1]));
-   for(const x of ids){if(have.has(x))throw new Error(x+'은(는) 이미 있습니다');rows.push(hdr.map(c=>c==='id'?x:(nv[C(c)]??'')))}return rows},
+   for(const x of ids){if(have.has(x))throw new Error(x+'은(는) 이미 있습니다');rows.push(hdr.map(c=>c==='id'?x:c==='status'&&breedingCageFrom(rows,hdr,nv[C('cage')])?'Breeding':(nv[C(c)]??'')))}return rows},
    n>1?`마우스 ${ids[0]}~${ids[n-1]} 추가 (${n}마리${copyM?', '+copyM+' 복사':''})`:`마우스 ${ids[0]} 추가${copyM?' ('+copyM+' 복사)':''}`);
   if(ok)openMouse(ids[0],false)}
  },true);
@@ -1087,7 +1328,7 @@ async function init(){$('mode').textContent=localPreview?'로컬 미리보기':c
  try{await Promise.all([loadHist(),...SHEETS.map(async sh=>{sh.apiErr=null;build(sh,await loadSheet(sh))}),
    (async()=>{try{MOUSE.build(MOUSE,await loadSheet(MOUSE))}catch(e){MOUSE.cols=[];MOUSE.rows=[]}})()]);
   const err=SHEETS.find(s=>s.apiErr);
-  $('sub').textContent=localPreview?'메이팅 이동은 이 브라우저에만 저장됩니다.':err?`GitHub 연결 실패(${err.apiErr}) · 배포본 표시 중`:`${canEdit()?'최신 데이터':'배포된 데이터'} · ${new Date().toLocaleString('ko-KR')} 불러옴`;
+  $('sub').textContent=localPreview?'미리보기의 수정과 랙 배치는 이 브라우저에 저장됩니다.':err?`GitHub 연결 실패(${err.apiErr}) · 배포본 표시 중`:`${canEdit()?'최신 데이터':'배포된 데이터'} · ${new Date().toLocaleString('ko-KR')} 불러옴`;
   render()}catch(e){main.innerHTML=`<div class="empty">데이터를 불러오지 못했습니다: ${esc(e.message)}</div>`}}
 init();
 </script></body></html>

@@ -59,6 +59,11 @@ def add_sheet(wb, name, fname):
                 header.pop(registry)
                 for row in data:
                     row.pop(registry)
+        if "cage_breeding" in header:
+            mode = header.index("cage_breeding")
+            header.pop(mode)
+            for row in data:
+                row.pop(mode)
         cage, mouse_id, status = (header.index(col) for col in ("cage", "id", "status"))
         data.sort(key=lambda row: (mouse_label_key(row[cage]), mouse_label_key(row[mouse_id])))
         current, deceased = [], []
