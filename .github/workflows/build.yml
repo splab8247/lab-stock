@@ -39,11 +39,14 @@ jobs:
         run: |
           git config user.name "stock-bot"
           git config user.email "stock-bot@users.noreply.github.com"
+          git restore -- stock.xlsx mouse.xlsx
+          git fetch origin main
+          git merge --ff-only origin/main
+          python scripts/build_xlsx.py
           git add stock.xlsx mouse.xlsx
           if git diff --cached --quiet; then echo "no change"; else
             git commit -m "엑셀 자동 갱신"
-            git pull --rebase origin main
-            git push
+            git push origin HEAD:main
           fi
 
       - name: Build history.json (recent site edits)
