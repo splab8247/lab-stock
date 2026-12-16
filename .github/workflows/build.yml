@@ -56,6 +56,7 @@ jobs:
           cp history.json _site/
           cp site/toe.png _site/
           cp data/*.csv _site/data/
+          cp data/rack-layout.json _site/data/
           cp stock.xlsx mouse.xlsx _site/
           printf 'User-agent: *\nDisallow: /\n' > _site/robots.txt
 

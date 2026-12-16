@@ -1,0 +1,9 @@
+{
+  "revision": "initial",
+  "initialized": false,
+  "racks": [
+    {"id": "a", "name": "Rack A", "rows": [4, 4, 3]},
+    {"id": "b", "name": "Rack B", "rows": [3, 3, 2, 2]}
+  ],
+  "positions": {}
+}
