@@ -1295,6 +1295,14 @@ function parentOpts(sex,cur,self){const pick=st=>MOUSE.rows.filter(r=>mget(r,'st
  if(cur&&!br.includes(cur)&&!rt.includes(cur))o+=`<option value="${esc(cur)}" selected>${esc(cur)} (현재값 · Breeding/Retired 아님)</option>`;
  if(!br.length&&!rt.length)o+=`<option value="" disabled>Breeding/Retired ${sex==='F'?'암컷':'수컷'}이 없습니다</option>`;return o}
 let curM=null,copyM=null;
+function registeredCageNames(rows,header){
+ const cage=header.indexOf('cage'),registry=header.indexOf(NORMAL_REGISTRY);
+ return [...new Set(rows.slice(1).flatMap(row=>[row[cage],row[registry]]).filter(Boolean))].sort(compareMouseLabels);
+}
+function requireRegisteredCage(rows,header,name){
+ if(!name||!registeredCageNames(rows,header).includes(name))
+  throw new Error('현재 등록된 케이지를 선택하세요. 새 케이지는 케이지 화면에서 먼저 추가하고 저장하세요.');
+}
 function updateMouseDetails(rows,header,id,values,statusEditable,expected){
  const idCol=header.indexOf('id'),cageCol=header.indexOf('cage');
  const row=rows.slice(1).find(row=>row[idCol]===id);
@@ -1302,6 +1310,7 @@ function updateMouseDetails(rows,header,id,values,statusEditable,expected){
  const moved=values.cage!==expected.cage;
  if(moved){
   if(normalCages.pending.has(id))throw new Error('이 개체의 대기 중인 케이지 이동을 먼저 저장하거나 취소하세요.');
+  requireRegisteredCage(rows,header,values.cage);
   applyUnifiedCages(rows,header,[{id,from:expected.cage,to:values.cage,status:expected.status}],[],new Map());
  }
  const statusLocked=moved||!statusEditable||breedingCageFrom(rows,header,row[cageCol]);
@@ -1324,7 +1333,7 @@ function openMouse(id,edit,copyFrom){const src=copyFrom?MOUSE.rows.find(x=>mget(
  const g=genFrom(vals[C('mother')],vals[C('father')]);
  let dl=MOUSE.cols.map((c,i)=>{const v=vals[i];
   if(c===MATING_REGISTRY||c===NORMAL_REGISTRY||c==='cage_breeding'||c==='mating_cage')return '';
-  if(c==='cage'&&r&&editable)return `<dt>${lbl(c)}</dt><dd><input data-mi="${i}" value="${esc(v)}" list="mouse-cage-options"><datalist id="mouse-cage-options">${normalCageNames().filter(Boolean).map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><div class="hint">케이지를 변경하면 저장 시 메이팅 설정에 따라 상태도 자동 전환됩니다.</div></dd>`;
+  if(c==='cage'&&editable)return `<dt>${lbl(c)}</dt><dd><select data-mi="${i}" aria-label="케이지 선택" required>${v?'':'<option value="" disabled selected>케이지 선택</option>'}${registeredCageNames([MOUSE.cols,...MOUSE.rows,...MOUSE.registryRows],MOUSE.cols).map(name=>`<option value="${esc(name)}"${name===v?' selected':''}>${esc(name)}</option>`).join('')}</select><div class="hint">케이지를 변경하면 저장 시 메이팅 설정에 따라 상태도 자동 전환됩니다.</div></dd>`;
   if(c==='mating_cage')return `<dt>메이팅 케이지</dt><dd>${v?esc(v):'미배정'}</dd>`;
   if(editable){
    if(c==='status'&&r&&savedBreedingCage(mget(r,'cage')))return `<dt>${lbl(c)}</dt><dd>${esc(stLabel(v)||'—')}<div class="hint">상태를 바꾸려면 먼저 해당 케이지의 메이팅 표시를 해제하고 저장하세요.</div></dd>`;
@@ -1379,7 +1388,7 @@ $('dacts').addEventListener('click',async e=>{const id=e.target.id;if(!id.starts
   const n=Math.min(20,Math.max(1,+($('m_count')||{}).value||1)),ids=nextIds(nid,n);
   if(!ids)return toast('여러 마리는 KPC-숫자 형식 번호에서만 만들 수 있어요.',false);
   if(n===1&&MOUSE.rows.some(r=>mget(r,'id')===nid))return toast(`${nid}은(는) 이미 있는 번호입니다.`,false);
-  const ok=await saveFile(MOUSE,(rows,hdr)=>{const have=new Set(rows.slice(1).map(r=>r[1]));
+  const ok=await saveFile(MOUSE,(rows,hdr)=>{requireRegisteredCage(rows,hdr,nv[C('cage')]);const have=new Set(rows.slice(1).map(r=>r[1]));
    for(const x of ids){if(have.has(x))throw new Error(x+'은(는) 이미 있습니다');rows.push(hdr.map(c=>c==='id'?x:c==='status'&&breedingCageFrom(rows,hdr,nv[C('cage')])?'Breeding':(nv[C(c)]??'')))}return rows},
    n>1?`마우스 ${ids[0]}~${ids[n-1]} 추가 (${n}마리${copyM?', '+copyM+' 복사':''})`:`마우스 ${ids[0]} 추가${copyM?' ('+copyM+' 복사)':''}`);
   if(ok)openMouse(ids[0],false)}
