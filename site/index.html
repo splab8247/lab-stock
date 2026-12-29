@@ -1295,6 +1295,23 @@ function parentOpts(sex,cur,self){const pick=st=>MOUSE.rows.filter(r=>mget(r,'st
  if(cur&&!br.includes(cur)&&!rt.includes(cur))o+=`<option value="${esc(cur)}" selected>${esc(cur)} (현재값 · Breeding/Retired 아님)</option>`;
  if(!br.length&&!rt.length)o+=`<option value="" disabled>Breeding/Retired ${sex==='F'?'암컷':'수컷'}이 없습니다</option>`;return o}
 let curM=null,copyM=null;
+function updateMouseDetails(rows,header,id,values,statusEditable,expected){
+ const idCol=header.indexOf('id'),cageCol=header.indexOf('cage');
+ const row=rows.slice(1).find(row=>row[idCol]===id);
+ if(!row)throw new Error(id+'을(를) 찾을 수 없습니다.');
+ const moved=values.cage!==expected.cage;
+ if(moved){
+  if(normalCages.pending.has(id))throw new Error('이 개체의 대기 중인 케이지 이동을 먼저 저장하거나 취소하세요.');
+  applyUnifiedCages(rows,header,[{id,from:expected.cage,to:values.cage,status:expected.status}],[],new Map());
+ }
+ const statusLocked=moved||!statusEditable||breedingCageFrom(rows,header,row[cageCol]);
+ for(let i=0;i<header.length;i++){
+  const col=header[i];
+  if(col==='cage'||col==='mating_cage'||col===MATING_REGISTRY||col===NORMAL_REGISTRY||col==='cage_breeding'||(col==='status'&&statusLocked))continue;
+  if(Object.hasOwn(values,col))row[i]=values[col];
+ }
+ return rows;
+}
 function openMouse(id,edit,copyFrom){const src=copyFrom?MOUSE.rows.find(x=>mget(x,'id')===copyFrom):null;
  const r=id?MOUSE.rows.find(x=>mget(x,'id')===id):null;curM=id;copyM=copyFrom||null;cur=null;
  const C=c=>MOUSE.cols.indexOf(c);
@@ -1307,7 +1324,7 @@ function openMouse(id,edit,copyFrom){const src=copyFrom?MOUSE.rows.find(x=>mget(
  const g=genFrom(vals[C('mother')],vals[C('father')]);
  let dl=MOUSE.cols.map((c,i)=>{const v=vals[i];
   if(c===MATING_REGISTRY||c===NORMAL_REGISTRY||c==='cage_breeding'||c==='mating_cage')return '';
-  if(c==='cage'&&r&&editable)return `<dt>${lbl(c)}</dt><dd>${esc(plannedNormalCage(r)||'미지정')}<div class="hint">케이지 이동은 랙 화면에서 이동 선택 또는 드래그로 변경하세요.</div></dd>`;
+  if(c==='cage'&&r&&editable)return `<dt>${lbl(c)}</dt><dd><input data-mi="${i}" value="${esc(v)}" list="mouse-cage-options"><datalist id="mouse-cage-options">${normalCageNames().filter(Boolean).map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist><div class="hint">케이지를 변경하면 저장 시 메이팅 설정에 따라 상태도 자동 전환됩니다.</div></dd>`;
   if(c==='mating_cage')return `<dt>메이팅 케이지</dt><dd>${v?esc(v):'미배정'}</dd>`;
   if(editable){
    if(c==='status'&&r&&savedBreedingCage(mget(r,'cage')))return `<dt>${lbl(c)}</dt><dd>${esc(stLabel(v)||'—')}<div class="hint">상태를 바꾸려면 먼저 해당 케이지의 메이팅 표시를 해제하고 저장하세요.</div></dd>`;
@@ -1353,9 +1370,11 @@ $('dacts').addEventListener('click',async e=>{const id=e.target.id;if(!id.starts
   const bad=MDATE.find(c=>{const v=nv[C(c)];return v&&!/^\d{4}-\d{2}-\d{2}$/.test(v)});if(bad)return toast(`${MCOL[bad]}는 YYYY-MM-DD 형식으로 입력하세요.`,false);
   const old=curM;
   if(old){if(nid!==old&&MOUSE.rows.some(r=>mget(r,'id')===nid))return toast(`${nid}은(는) 이미 있는 번호입니다.`,false);
-   const ok=await saveFile(MOUSE,(rows,hdr)=>{const i=rows.findIndex((r,k)=>k>0&&r[1]===old);if(i<0)throw new Error(old+'을(를) 찾을 수 없습니다');
-    const row=rows[i],statusLocked=!statusEditable||breedingCageFrom(rows,hdr,row[hdr.indexOf('cage')]);
-    rows[i]=hdr.map((c,j)=>c==='mating_cage'||(c==='status'&&statusLocked)||c==='cage'||C(c)<0?(row[j]??''):(nv[C(c)]??''));return rows},`마우스 ${nid} 수정`);if(ok)openMouse(nid,false);return}
+   const original=MOUSE.rows.find(row=>mget(row,'id')===old);
+   if(!original)return toast('개체 정보를 다시 불러오세요.',false);
+   const expected={cage:mget(original,'cage'),status:mget(original,'status')};
+   const values=Object.fromEntries(MOUSE.cols.map((col,i)=>[col,nv[i]]));
+   const ok=await saveFile(MOUSE,(rows,hdr)=>updateMouseDetails(rows,hdr,old,values,statusEditable,expected),`마우스 ${nid} 수정`);if(ok)openMouse(nid,false);return}
   // new (or copied): n consecutive free numbers starting at the typed one
   const n=Math.min(20,Math.max(1,+($('m_count')||{}).value||1)),ids=nextIds(nid,n);
   if(!ids)return toast('여러 마리는 KPC-숫자 형식 번호에서만 만들 수 있어요.',false);
