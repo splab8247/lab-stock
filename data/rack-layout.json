@@ -1,9 +1,53 @@
 {
-  "revision": "initial",
-  "initialized": false,
+  "revision": "d63237a1-06f9-4a05-82bd-ceef5610d874",
+  "initialized": true,
   "racks": [
-    {"id": "a", "name": "Rack A", "rows": [4, 4, 3]},
-    {"id": "b", "name": "Rack B", "rows": [3, 3, 2, 2]}
+    {
+      "id": "a",
+      "name": "Rack A",
+      "rows": [
+        4,
+        4,
+        3
+      ]
+    },
+    {
+      "id": "b",
+      "name": "Rack B",
+      "rows": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ]
+    }
   ],
-  "positions": {}
+  "positions": {
+    "C-001": {
+      "rack": "b",
+      "row": 0,
+      "col": 2
+    },
+    "C-003": {
+      "rack": "b",
+      "row": 2,
+      "col": 2
+    },
+    "C-002": {
+      "rack": "b",
+      "row": 1,
+      "col": 2
+    },
+    "C-015": {
+      "rack": "b",
+      "row": 2,
+      "col": 0
+    },
+    "C-016": {
+      "rack": "b",
+      "row": 3,
+      "col": 0
+    }
+  }
 }
